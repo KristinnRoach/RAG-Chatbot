@@ -5,11 +5,15 @@ Built with latest versions of Chainlit, LangChain, and Groq
 
 from typing import List
 import os
+
+# Disable tokenizers parallelism warning
+os.environ["TOKENIZERS_PARALLELISM"] = "false"
 from groq import Groq
 from langchain_groq import ChatGroq
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain.chains import ConversationalRetrievalChain
-from langchain.memory import ChatMessageHistory, ConversationBufferMemory
+from langchain_community.chat_message_histories import ChatMessageHistory
+from langchain.memory import ConversationBufferMemory
 from langchain_community.vectorstores import FAISS
 from langchain_community.document_loaders import PyPDFLoader, TextLoader, DirectoryLoader, Docx2txtLoader
 from langchain.text_splitter import RecursiveCharacterTextSplitter
@@ -371,8 +375,8 @@ async def on_message(message: cl.Message):
     
     try:
         # Get response from the chain
-        res = await chain.acall(
-            message.content, 
+        res = await chain.ainvoke(
+            {"question": message.content}, 
             callbacks=[cb]
         )
         
