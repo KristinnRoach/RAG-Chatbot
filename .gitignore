@@ -1,0 +1,40 @@
+# Environment variables
+.env
+
+# Virtual environment
+venv/
+env/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Chainlit
+.chainlit/
+
+# Kiro IDE
+.kiro/
+
+# macOS
+.DS_Store
+
+# IDE
+.vscode/
+
+# Chainlit file uploads
+.files/
+
+# Documents folder (user data)
+persistent-context-files/
+
+# Logs
+*.log
+
+# Testing
+.pytest_cache/
+
+# Vector store (optional - can be large)
+*.faiss
+*.pkl
