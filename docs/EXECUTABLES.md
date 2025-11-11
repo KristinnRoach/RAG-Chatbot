@@ -4,17 +4,17 @@ This document tracks different approaches for packaging the RAG Chatbot as a sta
 
 ## Current Status
 
-- [x] Shell script (`run.sh`) - Terminal-based launcher
+- [x] Shell script (`run_browser.sh`) - Terminal-based r
 - [x] macOS Automator App - Double-click launcher (opens Terminal)
-- [ ] PyWebView - Native window (no browser)
+- [x] PyWebView (`run_desktop.py`) - Native window (nog
 - [ ] Electron - Cross-platform desktop app
 - [ ] Tauri - Lightweight native app
 
 ## Approaches
 
-### 1. PyWebView ⚡ (In Progress)
+### 1. PyWebView ⚡
 
-**Status:** Starting implementation
+**Status:** ✅ Implemented and working
 
 **Pros:**
 
@@ -35,7 +35,7 @@ This document tracks different approaches for packaging the RAG Chatbot as a sta
 pip install pywebview
 ```
 
-Create `app_desktop.py` that wraps Chainlit in a native window.
+Create `run_desktop.py` that wraps Chainlit in a native window.
 
 ---
 
@@ -115,7 +115,7 @@ Create `app_desktop.py` that wraps Chainlit in a native window.
 ## Next Steps
 
 1. ✅ Complete PyWebView implementation
-2. Test PyWebView on macOS
+2. ✅ Test PyWebView on macOS
 3. Evaluate if PyWebView meets needs
 4. If more polish needed → Try Electron
 5. If performance/size matters → Try Tauri

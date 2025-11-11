@@ -20,7 +20,7 @@ This chatbot uses **semantic search** to find relevant document chunks, then ans
 
 ## Key Limitations
 
-**Context Window**: Only top 8 chunks (~8000 chars) retrieved per query
+**Context Window**: Only top 6 chunks (~6000 chars) retrieved per query
 
 - For broad topics, ask multiple focused questions
 

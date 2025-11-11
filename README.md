@@ -31,14 +31,15 @@ mkdir -p persistent-context-files
 
 # Browser mode (default)
 chainlit run app.py -w
+# or: ./run_browser.sh
 
 # Desktop app mode (native window, no browser)
-python app_desktop.py
+python run_desktop.py
 ```
 
 Get your free Groq API key at https://console.groq.com
 
-**Tip:** Use `./run.sh` for quick terminal launch, or create an Automator app for double-click launching. See [EXECUTABLES.md](EXECUTABLES.md) for more options.
+**Tip:** Use `./run_browser.sh` for quick terminal launch, or create an Automator app for double-click launching. See [docs/EXECUTABLES.md](docs/EXECUTABLES.md) for more options.
 
 ## Supported Formats
 
@@ -46,7 +47,7 @@ Get your free Groq API key at https://console.groq.com
 **Data**: JSON, YAML, XML, CSV, SVG  
 **Documents**: PDF, DOCX, RTF, Markdown, TXT
 
-See [SUPPORTED_DOCUMENTS.md](SUPPORTED_DOCUMENTS.md) for full list.
+See [docs/SUPPORTED_DOCUMENTS.md](docs/SUPPORTED_DOCUMENTS.md) for full list.
 
 ## Usage
 
@@ -55,7 +56,7 @@ See [SUPPORTED_DOCUMENTS.md](SUPPORTED_DOCUMENTS.md) for full list.
 - Drag & drop files into chat for session-specific context
 - Ask specific questions about content (not filenames)
 
-See [USAGE_TIPS.md](USAGE_TIPS.md) for best practices.
+See [docs/USAGE_TIPS.md](docs/USAGE_TIPS.md) for best practices.
 
 ## Testing
 
