@@ -28,10 +28,17 @@ mkdir -p persistent-context-files
 # Place your files in persistent-context-files/
 
 # Run
+
+# Browser mode (default)
 chainlit run app.py -w
+
+# Desktop app mode (native window, no browser)
+python app_desktop.py
 ```
 
 Get your free Groq API key at https://console.groq.com
+
+**Tip:** Use `./run.sh` for quick terminal launch, or create an Automator app for double-click launching. See [EXECUTABLES.md](EXECUTABLES.md) for more options.
 
 ## Supported Formats
 

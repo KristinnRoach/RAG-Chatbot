@@ -94,7 +94,9 @@ def load_and_process_documents(docs_folder_path: str) -> List[Document]:
                 all_files.append(rel_path)
     
     if not all_files:
-        raise ValueError(f"No supported files found in {docs_folder_path}")
+        print(f"⚠️  No files found in {docs_folder_path}")
+        print("   You can add files later via drag & drop in the chat interface")
+        return []
     
     print(f"Loading {len(all_files)} files...")
     
@@ -171,9 +173,13 @@ print(f"✓ Loaded: {EMBEDDING_MODEL}")
 print(f"\n2. Processing documents from: {DOCS_FOLDER_PATH}")
 splits = load_and_process_documents(DOCS_FOLDER_PATH)
 
-# Initialize vector store
+# Initialize vector store (only if we have documents)
 print("\n3. Building vector database...")
-vectorstore = initialize_vectorstore(splits, embeddings_model)
+if splits:
+    vectorstore = initialize_vectorstore(splits, embeddings_model)
+else:
+    vectorstore = None
+    print("⚠️  Starting without persistent documents (drag & drop files in chat)")
 
 # Initialize Groq LLM (latest version)
 print("\n4. Initializing Groq LLM...")
@@ -202,17 +208,28 @@ async def on_chat_start():
     """
     
     # Send welcome message
-    await cl.Message(
-        content="🚀 **Welcome to Your RAG Expert Assistant!**\n\n"
-                f"Powered by **Groq** ({GROQ_MODEL}) and **Hugging Face** embeddings.\n\n"
-                "💬 Ask me anything!\n\n"
-    ).send()
+    if vectorstore:
+        welcome_msg = (
+            "🚀 **Welcome to Your RAG Expert Assistant!**\n\n"
+            f"Powered by **Groq** ({GROQ_MODEL}) and **Hugging Face** embeddings.\n\n"
+            "💬 Ask me anything!\n\n"
+        )
+    else:
+        welcome_msg = (
+            "🚀 **Welcome to Your RAG Expert Assistant!**\n\n"
+            f"Powered by **Groq** ({GROQ_MODEL}) and **Hugging Face** embeddings.\n\n"
+            "📎 **No persistent documents loaded.** Drag & drop files to get started!\n\n"
+        )
+    await cl.Message(content=welcome_msg).send()
     
-    # Create retriever from vector store
-    retriever = vectorstore.as_retriever(
-        search_type="similarity",
-        search_kwargs={"k": 6}  # Retrieve top 6 relevant chunks
-    )
+    # Create retriever from vector store (if available)
+    if vectorstore:
+        retriever = vectorstore.as_retriever(
+            search_type="similarity",
+            search_kwargs={"k": 6}  # Retrieve top 6 relevant chunks
+        )
+    else:
+        retriever = None
 
     # Reasonable ranges for search_kwargs={"k": <numChunks>}:
 
@@ -232,18 +249,21 @@ async def on_chat_start():
         return_messages=True,
     )
     
-    # Create conversational retrieval chain
-    chain = ConversationalRetrievalChain.from_llm(
-        llm=model,
-        chain_type="stuff",  # Stuff all context into prompt
-        retriever=retriever,
-        memory=memory,
-        return_source_documents=True,
-        verbose=False,
-    )
-    
-    # Store chain in user session
-    cl.user_session.set("chain", chain)
+    # Create conversational retrieval chain (only if we have a retriever)
+    if retriever:
+        chain = ConversationalRetrievalChain.from_llm(
+            llm=model,
+            chain_type="stuff",  # Stuff all context into prompt
+            retriever=retriever,
+            memory=memory,
+            return_source_documents=True,
+            verbose=False,
+        )
+        cl.user_session.set("chain", chain)
+    else:
+        # No persistent documents, chain will be created when files are uploaded
+        cl.user_session.set("chain", None)
+        cl.user_session.set("memory", memory)
     print(f"✓ New chat session started")
 
 
@@ -300,12 +320,28 @@ async def on_message(message: cl.Message):
                     # Update retriever to include session docs
                     chain = cl.user_session.get("chain")
                     if chain:
-                        # Merge global and session vector stores
+                        # Update existing chain's retriever
                         combined_retriever = session_vectorstore.as_retriever(
                             search_type="similarity",
                             search_kwargs={"k": 8}
                         )
                         chain.retriever = combined_retriever
+                    else:
+                        # Create chain for the first time (no persistent docs case)
+                        memory = cl.user_session.get("memory")
+                        retriever = session_vectorstore.as_retriever(
+                            search_type="similarity",
+                            search_kwargs={"k": 6}
+                        )
+                        chain = ConversationalRetrievalChain.from_llm(
+                            llm=model,
+                            chain_type="stuff",
+                            retriever=retriever,
+                            memory=memory,
+                            return_source_documents=True,
+                            verbose=False,
+                        )
+                        cl.user_session.set("chain", chain)
                     
                     await cl.Message(content=f"✅ Added **{element.name}** to context ({len(splits)} chunks)").send()
                     
@@ -321,7 +357,8 @@ async def on_message(message: cl.Message):
     
     if not chain:
         await cl.Message(
-            content="❌ Error: Chat session not initialized. Please refresh the page."
+            content="📎 **Please upload documents first!**\n\n"
+                    "Drag & drop files into the chat or click the attachment icon to get started."
         ).send()
         return
     
