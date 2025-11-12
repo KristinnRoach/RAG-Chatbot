@@ -425,18 +425,23 @@ async def on_message(message: cl.Message):
                         )
                         cl.user_session.set("chain", chain)
                     
-                    # Store file info in session for potential saving
-                    session_files = cl.user_session.get("uploaded_files", [])
-                    session_files.append({
-                        "path": file_path,
-                        "name": element.name
-                    })
-                    cl.user_session.set("uploaded_files", session_files)
+                    # Auto-save to persistent context
+                    await cl.Message(content=f"💾 Saving **{element.name}** to persistent context...").send()
                     
-                    await cl.Message(
-                        content=f"✅ Added **{element.name}** to context ({len(splits)} chunks)\n\n"
-                                f"💡 Type `save {element.name}` to make it persistent across sessions"
-                    ).send()
+                    dest_path = copy_to_persistent(file_path, element.name)
+                    
+                    if dest_path:
+                        # Reload vectorstore
+                        reload_persistent_vectorstore()
+                        await cl.Message(
+                            content=f"✅ **{element.name}** added to context ({len(splits)} chunks)\n\n"
+                                    f"📁 Saved to persistent storage - available across all sessions!"
+                        ).send()
+                    else:
+                        await cl.Message(
+                            content=f"✅ Added **{element.name}** to context ({len(splits)} chunks)\n\n"
+                                    f"⚠️ Could not save to persistent storage (session only)"
+                        ).send()
                     
                 except Exception as e:
                     await cl.Message(content=f"❌ Error loading {element.name}: {str(e)}").send()
@@ -444,40 +449,6 @@ async def on_message(message: cl.Message):
         # If only files were uploaded, return early
         if not message.content.strip():
             return
-    
-    # Check for save command
-    if message.content.strip().lower().startswith("save "):
-        filename = message.content.strip()[5:].strip()
-        uploaded_files = cl.user_session.get("uploaded_files", [])
-        
-        # Find the file
-        file_info = next((f for f in uploaded_files if f["name"] == filename), None)
-        
-        if not file_info:
-            await cl.Message(
-                content=f"❌ File '{filename}' not found in session uploads.\n\n"
-                        f"Available files: {', '.join([f['name'] for f in uploaded_files]) if uploaded_files else 'None'}"
-            ).send()
-            return
-        
-        # Copy to persistent
-        await cl.Message(content=f"💾 Saving **{filename}** to persistent context...").send()
-        
-        try:
-            dest_path = copy_to_persistent(file_info["path"], file_info["name"])
-            if dest_path:
-                # Reload vectorstore
-                reload_persistent_vectorstore()
-                await cl.Message(
-                    content=f"✅ **{filename}** saved to persistent context!\n\n"
-                            f"This file is now available across all sessions."
-                ).send()
-            else:
-                await cl.Message(content=f"❌ Failed to save {filename}").send()
-        except Exception as e:
-            await cl.Message(content=f"❌ Error: {str(e)}").send()
-        
-        return
     
     # Retrieve the chain from user session
     chain = cl.user_session.get("chain")
@@ -562,63 +533,6 @@ async def on_message(message: cl.Message):
         ).send()
         print(f"Error: {str(e)}")
 
-
-@cl.action_callback("save_to_persistent")
-async def on_save_to_persistent(action: cl.Action):
-    """
-    Handle saving uploaded file to persistent context.
-    Copies file and reloads vectorstore for all sessions.
-    """
-    try:
-        file_path = action.value["file_path"]
-        filename = action.value["filename"]
-        
-        # Send processing message
-        await cl.Message(content=f"💾 Saving **{filename}** to persistent context...").send()
-        
-        # Copy file to persistent folder
-        dest_path = copy_to_persistent(file_path, filename)
-        
-        if not dest_path:
-            await cl.Message(content=f"❌ Failed to save {filename}. Check permissions.").send()
-            return
-        
-        # Reload vectorstore
-        new_vectorstore = reload_persistent_vectorstore()
-        
-        if not new_vectorstore:
-            await cl.Message(content=f"❌ Failed to reload vectorstore after saving {filename}.").send()
-            return
-        
-        # Update current session's retriever if it has a chain
-        chain = cl.user_session.get("chain")
-        session_vectorstore = cl.user_session.get("session_vectorstore")
-        
-        if chain:
-            # If session has its own uploaded files, merge with new persistent store
-            if session_vectorstore:
-                # Merge persistent docs into session store
-                session_vectorstore.merge_from(new_vectorstore)
-                chain.retriever = session_vectorstore.as_retriever(
-                    search_type="similarity",
-                    search_kwargs={"k": 8}
-                )
-            else:
-                # Just use the new persistent store
-                chain.retriever = new_vectorstore.as_retriever(
-                    search_type="similarity",
-                    search_kwargs={"k": 6}
-                )
-        
-        await cl.Message(
-            content=f"✅ **{os.path.basename(dest_path)}** saved to persistent context!\n\n"
-                    f"📁 Location: `{DOCS_FOLDER_PATH}`\n"
-                    f"🔄 Vectorstore reloaded - file is now available immediately."
-        ).send()
-        
-    except Exception as e:
-        await cl.Message(content=f"❌ Error: {str(e)}").send()
-        print(f"Error in save_to_persistent: {e}")
 
 
 @cl.on_chat_end

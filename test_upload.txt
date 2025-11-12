@@ -1,3 +1,14 @@
-This is a test file for verifying the "Add Context File" feature.
+This is a test file for persistent context management.
 
-Tása is the name of Kiddi's first cat. 
+Kiddi's cat's name WAS Tása. 
+
+It contains information about testing the save command feature.
+
+Key points:
+- This file should be uploadable via drag & drop
+- After upload, user can type "save test_upload.txt"
+- File should copy to persistent-context-files/
+- Vectorstore should reload automatically
+- File should be available in future sessions
+
+Test timestamp: 2025-11-12 19:33:00
