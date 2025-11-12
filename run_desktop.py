@@ -46,14 +46,20 @@ def kill_existing_chainlit():
 def cleanup_chainlit():
     """Clean up the Chainlit process and its children"""
     global chainlit_process
+    
+    print("Cleanup initiated...")
+    
+    # First, try to clean up the tracked process
     if chainlit_process and chainlit_process.poll() is None:
-        print("Terminating Chainlit server...")
+        print(f"Terminating Chainlit server (PID: {chainlit_process.pid})...")
         try:
             # Try to kill the entire process group
             os.killpg(os.getpgid(chainlit_process.pid), signal.SIGTERM)
             chainlit_process.wait(timeout=3)
+            print("✓ Chainlit server terminated gracefully")
         except (ProcessLookupError, PermissionError):
             # Process already dead or can't access process group
+            print("✓ Process already terminated")
             pass
         except subprocess.TimeoutExpired:
             print("Force killing Chainlit server...")
@@ -62,6 +68,7 @@ def cleanup_chainlit():
             except (ProcessLookupError, PermissionError):
                 chainlit_process.kill()
             chainlit_process.wait()
+            print("✓ Chainlit server force killed")
         except Exception as e:
             print(f"Error during cleanup: {e}")
             # Fallback to simple kill
@@ -70,6 +77,30 @@ def cleanup_chainlit():
                 chainlit_process.wait()
             except:
                 pass
+    
+    # Additional safeguard: Kill any remaining processes on port 8000
+    # This handles cases where the process wasn't tracked properly
+    try:
+        result = subprocess.run(
+            ["lsof", "-ti", ":8000"],
+            capture_output=True,
+            text=True,
+            timeout=2
+        )
+        if result.stdout.strip():
+            pids = result.stdout.strip().split('\n')
+            print(f"Cleaning up remaining processes on port 8000: {pids}")
+            for pid in pids:
+                try:
+                    os.kill(int(pid), signal.SIGTERM)
+                    print(f"✓ Killed process {pid}")
+                except (ProcessLookupError, ValueError):
+                    pass
+            time.sleep(0.5)
+    except Exception as e:
+        print(f"Note: Could not check for remaining processes: {e}")
+    
+    print("✓ Cleanup complete")
 
 def signal_handler(signum, frame):
     """Handle termination signals"""
@@ -91,6 +122,11 @@ def start_chainlit():
         stderr=subprocess.PIPE,
         preexec_fn=os.setsid  # Create new process group
     )
+
+def on_closing():
+    """Handler called when window is closing (including Cmd+Q)"""
+    print("Window closing event triggered...")
+    cleanup_chainlit()
 
 def main():
     print("Starting RAG Chatbot...")
@@ -131,6 +167,9 @@ def main():
         # Enable file dialogs and other web features
         easy_drag=False  # Disable drag to prevent conflicts with file uploads
     )
+    
+    # Register the closing event handler - this catches Cmd+Q!
+    window.events.closing += on_closing
     
     try:
         # Start the GUI with debug mode to see errors

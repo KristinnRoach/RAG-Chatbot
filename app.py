@@ -20,6 +20,7 @@ from langchain.text_splitter import RecursiveCharacterTextSplitter
 from langchain.schema import Document
 import chainlit as cl
 from dotenv import load_dotenv
+import shutil
 
 # Load environment variables from .env file
 load_dotenv()
@@ -43,6 +44,80 @@ TEMPERATURE = 0
 # ============================================================================
 # Document Processing Functions
 # ============================================================================
+
+def copy_to_persistent(source_path: str, filename: str, dest_dir: str = DOCS_FOLDER_PATH) -> str:
+    """
+    Copy a file to the persistent directory with conflict handling.
+    
+    Args:
+        source_path: Path to source file
+        filename: Desired filename in destination
+        dest_dir: Destination directory (defaults to DOCS_FOLDER_PATH)
+        
+    Returns:
+        str: Path to copied file, or None if failed
+    """
+    try:
+        # Validate source exists
+        if not os.path.exists(source_path):
+            print(f"Error: Source file does not exist: {source_path}")
+            return None
+        
+        # Ensure destination directory exists
+        os.makedirs(dest_dir, exist_ok=True)
+        
+        # Handle filename conflicts
+        dest_path = os.path.join(dest_dir, filename)
+        base_name, ext = os.path.splitext(filename)
+        counter = 1
+        
+        while os.path.exists(dest_path):
+            new_filename = f"{base_name}_{counter}{ext}"
+            dest_path = os.path.join(dest_dir, new_filename)
+            counter += 1
+        
+        # Copy the file
+        shutil.copy2(source_path, dest_path)
+        
+        print(f"✓ Copied to persistent: {filename} -> {os.path.basename(dest_path)}")
+        return dest_path
+        
+    except PermissionError as e:
+        print(f"Error: Permission denied: {e}")
+        return None
+    except Exception as e:
+        print(f"Error copying file: {e}")
+        return None
+
+
+def reload_persistent_vectorstore() -> FAISS:
+    """
+    Reload the global vector store from persistent documents folder.
+    Used when files are added/removed to refresh the vectorstore without restart.
+    
+    Returns:
+        FAISS vectorstore or None if no documents
+    """
+    global vectorstore
+    
+    try:
+        print(f"Reloading vectorstore from {DOCS_FOLDER_PATH}...")
+        splits = load_and_process_documents(DOCS_FOLDER_PATH)
+        
+        if not splits:
+            print("No documents found, vectorstore set to None")
+            vectorstore = None
+            return None
+        
+        # Rebuild vectorstore
+        vectorstore = initialize_vectorstore(splits, embeddings_model)
+        print(f"✓ Vectorstore reloaded successfully")
+        return vectorstore
+        
+    except Exception as e:
+        print(f"Error reloading vectorstore: {e}")
+        return None
+
 
 def load_and_process_documents(docs_folder_path: str) -> List[Document]:
     """
@@ -350,7 +425,18 @@ async def on_message(message: cl.Message):
                         )
                         cl.user_session.set("chain", chain)
                     
-                    await cl.Message(content=f"✅ Added **{element.name}** to context ({len(splits)} chunks)").send()
+                    # Store file info in session for potential saving
+                    session_files = cl.user_session.get("uploaded_files", [])
+                    session_files.append({
+                        "path": file_path,
+                        "name": element.name
+                    })
+                    cl.user_session.set("uploaded_files", session_files)
+                    
+                    await cl.Message(
+                        content=f"✅ Added **{element.name}** to context ({len(splits)} chunks)\n\n"
+                                f"💡 Type `save {element.name}` to make it persistent across sessions"
+                    ).send()
                     
                 except Exception as e:
                     await cl.Message(content=f"❌ Error loading {element.name}: {str(e)}").send()
@@ -358,6 +444,40 @@ async def on_message(message: cl.Message):
         # If only files were uploaded, return early
         if not message.content.strip():
             return
+    
+    # Check for save command
+    if message.content.strip().lower().startswith("save "):
+        filename = message.content.strip()[5:].strip()
+        uploaded_files = cl.user_session.get("uploaded_files", [])
+        
+        # Find the file
+        file_info = next((f for f in uploaded_files if f["name"] == filename), None)
+        
+        if not file_info:
+            await cl.Message(
+                content=f"❌ File '{filename}' not found in session uploads.\n\n"
+                        f"Available files: {', '.join([f['name'] for f in uploaded_files]) if uploaded_files else 'None'}"
+            ).send()
+            return
+        
+        # Copy to persistent
+        await cl.Message(content=f"💾 Saving **{filename}** to persistent context...").send()
+        
+        try:
+            dest_path = copy_to_persistent(file_info["path"], file_info["name"])
+            if dest_path:
+                # Reload vectorstore
+                reload_persistent_vectorstore()
+                await cl.Message(
+                    content=f"✅ **{filename}** saved to persistent context!\n\n"
+                            f"This file is now available across all sessions."
+                ).send()
+            else:
+                await cl.Message(content=f"❌ Failed to save {filename}").send()
+        except Exception as e:
+            await cl.Message(content=f"❌ Error: {str(e)}").send()
+        
+        return
     
     # Retrieve the chain from user session
     chain = cl.user_session.get("chain")
@@ -441,6 +561,64 @@ async def on_message(message: cl.Message):
             content=f"❌ **Error processing your request:**\n\n``````\n\nPlease try again or rephrase your question."
         ).send()
         print(f"Error: {str(e)}")
+
+
+@cl.action_callback("save_to_persistent")
+async def on_save_to_persistent(action: cl.Action):
+    """
+    Handle saving uploaded file to persistent context.
+    Copies file and reloads vectorstore for all sessions.
+    """
+    try:
+        file_path = action.value["file_path"]
+        filename = action.value["filename"]
+        
+        # Send processing message
+        await cl.Message(content=f"💾 Saving **{filename}** to persistent context...").send()
+        
+        # Copy file to persistent folder
+        dest_path = copy_to_persistent(file_path, filename)
+        
+        if not dest_path:
+            await cl.Message(content=f"❌ Failed to save {filename}. Check permissions.").send()
+            return
+        
+        # Reload vectorstore
+        new_vectorstore = reload_persistent_vectorstore()
+        
+        if not new_vectorstore:
+            await cl.Message(content=f"❌ Failed to reload vectorstore after saving {filename}.").send()
+            return
+        
+        # Update current session's retriever if it has a chain
+        chain = cl.user_session.get("chain")
+        session_vectorstore = cl.user_session.get("session_vectorstore")
+        
+        if chain:
+            # If session has its own uploaded files, merge with new persistent store
+            if session_vectorstore:
+                # Merge persistent docs into session store
+                session_vectorstore.merge_from(new_vectorstore)
+                chain.retriever = session_vectorstore.as_retriever(
+                    search_type="similarity",
+                    search_kwargs={"k": 8}
+                )
+            else:
+                # Just use the new persistent store
+                chain.retriever = new_vectorstore.as_retriever(
+                    search_type="similarity",
+                    search_kwargs={"k": 6}
+                )
+        
+        await cl.Message(
+            content=f"✅ **{os.path.basename(dest_path)}** saved to persistent context!\n\n"
+                    f"📁 Location: `{DOCS_FOLDER_PATH}`\n"
+                    f"🔄 Vectorstore reloaded - file is now available immediately."
+        ).send()
+        
+    except Exception as e:
+        await cl.Message(content=f"❌ Error: {str(e)}").send()
+        print(f"Error in save_to_persistent: {e}")
 
 
 @cl.on_chat_end
