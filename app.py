@@ -313,34 +313,37 @@ async def on_message(message: cl.Message):
                     )
                     splits = text_splitter.split_documents(docs)
                     
-                    # Add to session vector store
+                    # Build or update combined vector store (session + persistent)
                     session_vectorstore = cl.user_session.get("session_vectorstore")
+                    
                     if session_vectorstore:
+                        # Add new documents to existing session store
                         session_vectorstore.add_documents(splits)
                     else:
+                        # Create new session store and merge with persistent docs if they exist
                         session_vectorstore = FAISS.from_documents(splits, embeddings_model)
+                        if vectorstore:
+                            # Merge persistent docs into session store
+                            session_vectorstore.merge_from(vectorstore)
                         cl.user_session.set("session_vectorstore", session_vectorstore)
                     
-                    # Update retriever to include session docs
+                    # Update retriever to use combined docs
                     chain = cl.user_session.get("chain")
+                    combined_retriever = session_vectorstore.as_retriever(
+                        search_type="similarity",
+                        search_kwargs={"k": 8}
+                    )
+                    
                     if chain:
                         # Update existing chain's retriever
-                        combined_retriever = session_vectorstore.as_retriever(
-                            search_type="similarity",
-                            search_kwargs={"k": 8}
-                        )
                         chain.retriever = combined_retriever
                     else:
                         # Create chain for the first time (no persistent docs case)
                         memory = cl.user_session.get("memory")
-                        retriever = session_vectorstore.as_retriever(
-                            search_type="similarity",
-                            search_kwargs={"k": 6}
-                        )
                         chain = ConversationalRetrievalChain.from_llm(
                             llm=model,
                             chain_type="stuff",
-                            retriever=retriever,
+                            retriever=combined_retriever,
                             memory=memory,
                             return_source_documents=True,
                             verbose=False,

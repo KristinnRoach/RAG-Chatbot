@@ -61,7 +61,7 @@ See [docs/USAGE_TIPS.md](docs/USAGE_TIPS.md) for best practices.
 ## Testing
 
 ```bash
-python test_file_support.py
+python tests/test_file_support.py
 ```
 
 ## Credits
